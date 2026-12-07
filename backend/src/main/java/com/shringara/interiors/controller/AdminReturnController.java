@@ -1,0 +1,3 @@
+package com.shringara.interiors.controller;
+import com.shringara.interiors.service.ReturnService;import jakarta.validation.Valid;import org.springframework.web.bind.annotation.*;import java.util.*;
+@RestController @RequestMapping("/api/admin/returns") public class AdminReturnController{private final ReturnService service;public AdminReturnController(ReturnService s){service=s;}@GetMapping public Object list(@RequestParam(required=false) String q,@RequestParam(required=false) String status){return service.admin(q,status);}@PatchMapping("/{id}") public Object update(@PathVariable long id,@Valid @RequestBody ReturnService.Update body){return service.update(id,body);}}

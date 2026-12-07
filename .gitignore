@@ -1,0 +1,30 @@
+# Frontend
+*.env
+*.env.*
+*.local
+!**/.env.example
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+frontend/playwright/.cache/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Backend
+backend/target/
+backend/.tools/
+backend/.m2/
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/.mvn/wrapper/maven-wrapper.jar
+
+# Editor and OS files
+.idea/
+.vscode/
+*.log
+backend/logs/
+Thumbs.db
+.DS_Store

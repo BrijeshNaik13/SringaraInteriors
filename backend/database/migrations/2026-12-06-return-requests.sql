@@ -1,0 +1,20 @@
+CREATE TABLE return_requests (
+  return_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  order_id BIGINT UNSIGNED NOT NULL,
+  order_item_id BIGINT UNSIGNED NOT NULL,
+  quantity INT NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  supporting_info VARCHAR(2000) NULL,
+  status VARCHAR(24) NOT NULL DEFAULT 'REQUESTED',
+  rejection_reason VARCHAR(500) NULL,
+  created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY(return_id),
+  CONSTRAINT fk_returns_user FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_returns_order FOREIGN KEY(order_id) REFERENCES orders(order_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_returns_item FOREIGN KEY(order_item_id) REFERENCES order_items(order_item_id) ON DELETE RESTRICT,
+  CONSTRAINT chk_returns_quantity CHECK(quantity>0),
+  CONSTRAINT chk_returns_status CHECK(status IN ('REQUESTED','APPROVED','REJECTED','PICKUP_SCHEDULED','RETURN_RECEIVED','REFUND_PENDING','REFUNDED')),
+  INDEX idx_returns_user_status(user_id,status), INDEX idx_returns_order_item(order_item_id)
+) ENGINE=InnoDB DEFAULT CHARACTER SET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
