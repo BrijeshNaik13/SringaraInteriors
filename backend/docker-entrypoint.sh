@@ -29,7 +29,7 @@ fi
 
 TIDB_TRUSTSTORE_FILE=/tmp/tidb-truststore.p12
 KEYTOOL_LOG=$(mktemp /tmp/tidb-keytool.XXXXXX)
-if ! keytool -importcert -noprompt -trustcacerts \
+if keytool -importcert -noprompt -trustcacerts \
   -alias tidb-cloud-ca -file "$TIDB_CA_CERT_FILE" \
   -keystore "$TIDB_TRUSTSTORE_FILE" -storetype PKCS12 \
   -storepass:env TIDB_TRUSTSTORE_PASSWORD >"$KEYTOOL_LOG" 2>&1; then
@@ -61,6 +61,11 @@ else
     }
   ' "$KEYTOOL_LOG" >&2
   rm -f "$KEYTOOL_LOG"
+  exit 1
+fi
+
+if [ ! -s "$TIDB_TRUSTSTORE_FILE" ] || [ ! -r "$TIDB_TRUSTSTORE_FILE" ]; then
+  echo "keytool completed without creating a readable TiDB truststore." >&2
   exit 1
 fi
 
