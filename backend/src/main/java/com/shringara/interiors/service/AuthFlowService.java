@@ -11,7 +11,8 @@ import org.springframework.mail.MailSendException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -145,7 +146,7 @@ public class AuthFlowService {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new MailSendException("Email API request was interrupted.",ex);
-        } catch (IOException ex) {
+        } catch (IOException | JacksonException ex) {
             throw new MailSendException("Email API request failed.",ex);
         }
     }
