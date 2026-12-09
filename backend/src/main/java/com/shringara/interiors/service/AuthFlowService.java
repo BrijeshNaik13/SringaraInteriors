@@ -7,9 +7,17 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.MailSender;
+import org.springframework.mail.MailSendException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.time.Instant;
@@ -25,7 +33,10 @@ public class AuthFlowService {
     private final JwtTokenRepository jwtTokens;
     private final org.springframework.security.crypto.password.PasswordEncoder passwords;
     private final MailSender mailSender;
+    private static final HttpClient EMAIL_API_CLIENT = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private static final ObjectMapper JSON = new ObjectMapper();
     @Value("${app.mail.from:no-reply@shringara.local}") private String from;
+    @Value("${app.mail.resend.api-key:}") private String resendApiKey = "";
     @Value("${app.auth.otp-expiry-minutes:10}") private long otpMinutes;
     @Value("${app.auth.reset-expiry-minutes:10}") private long resetMinutes;
     @Value("${app.auth.resend-cooldown-seconds:60}") private long cooldownSeconds;
@@ -111,10 +122,31 @@ public class AuthFlowService {
         String otp=String.format(Locale.ROOT,"%06d",RANDOM.nextInt(1_000_000));
         challenges.save(new AuthChallenge(user,passwords.encode(otp),purpose,Instant.now().plusSeconds(otpMinutes*60)));
         SimpleMailMessage mail=new SimpleMailMessage(); mail.setFrom(from); mail.setTo(user.getEmail()); mail.setSubject(subject); mail.setText(body.formatted(otp,otpMinutes));
-        try { mailSender.send(mail); }
+        try { sendMail(mail); }
         catch (org.springframework.mail.MailException ex) {
-            org.slf4j.LoggerFactory.getLogger(AuthFlowService.class).warn("Unable to send authentication email.");
+            org.slf4j.LoggerFactory.getLogger(AuthFlowService.class).warn("Unable to send authentication email: {}", ex.getMessage());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Unable to send email right now. Please try again later.");
+        }
+    }
+    private void sendMail(SimpleMailMessage mail) {
+        if(resendApiKey==null || resendApiKey.isBlank()) { mailSender.send(mail); return; }
+        try {
+            String payload=JSON.writeValueAsString(java.util.Map.of(
+                    "from",mail.getFrom(),"to",java.util.List.of(mail.getTo()),
+                    "subject",mail.getSubject(),"text",mail.getText()));
+            HttpRequest request=HttpRequest.newBuilder(URI.create("https://api.resend.com/emails"))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Authorization","Bearer "+resendApiKey)
+                    .header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload,StandardCharsets.UTF_8)).build();
+            HttpResponse<Void> response=EMAIL_API_CLIENT.send(request,HttpResponse.BodyHandlers.discarding());
+            if(response.statusCode()<200 || response.statusCode()>=300)
+                throw new MailSendException("Email API rejected the message (HTTP "+response.statusCode()+").");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new MailSendException("Email API request was interrupted.",ex);
+        } catch (IOException ex) {
+            throw new MailSendException("Email API request failed.",ex);
         }
     }
     private String normalize(String email) { return email.trim().toLowerCase(Locale.ROOT); }
