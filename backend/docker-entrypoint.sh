@@ -14,11 +14,6 @@ if [ "$DB_URL" != "$EXPECTED_DB_URL" ]; then
 fi
 : "${DB_USERNAME:?DB_USERNAME is required in the prod profile}"
 : "${DB_PASSWORD:?DB_PASSWORD is required in the prod profile}"
-EXPECTED_DB_USERNAME='42iKTV1scgVVQ6x.root'
-if [ "$DB_USERNAME" != "$EXPECTED_DB_USERNAME" ]; then
-  echo "DB_USERNAME does not match the configured TiDB branch account." >&2
-  exit 1
-fi
 
 echo "TiDB TLS is configured with VERIFY_IDENTITY and the JVM system truststore."
 
