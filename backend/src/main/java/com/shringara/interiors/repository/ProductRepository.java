@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -70,6 +71,26 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
                          @Param("query") String query, @Param("minPrice") BigDecimal minPrice,
                          @Param("maxPrice") BigDecimal maxPrice, @Param("inStock") Boolean inStock,
                          @Param("featured") Boolean featured, @Param("newOnly") Boolean newOnly);
+    @EntityGraph(attributePaths = {"category", "images"})
+    @Query("""
+        select distinct p from Product p
+        where p.status = :status
+          and p.category.id in :categoryIds
+          and (:query is null or lower(p.name) like lower(concat('%', :query, '%'))
+               or lower(coalesce(p.description, '')) like lower(concat('%', :query, '%'))
+               or lower(p.category.name) like lower(concat('%', :query, '%')))
+          and (:minPrice is null or p.price >= :minPrice)
+          and (:maxPrice is null or p.price <= :maxPrice)
+          and (:inStock is null or (:inStock = true and p.stock > 0) or (:inStock = false and p.stock = 0))
+          and (:featured is null or p.isFeatured = :featured)
+          and (:newOnly is null or p.isNew = :newOnly)
+          and p.category.active = true
+        """)
+    List<Product> searchByCategoryIds(@Param("categoryIds") Collection<Long> categoryIds,
+                         @Param("status") ProductStatus status, @Param("query") String query,
+                         @Param("minPrice") BigDecimal minPrice, @Param("maxPrice") BigDecimal maxPrice,
+                         @Param("inStock") Boolean inStock, @Param("featured") Boolean featured,
+                         @Param("newOnly") Boolean newOnly);
     @EntityGraph(attributePaths = {"category", "images"})
     Optional<Product> findByIdAndStatus(Long id, ProductStatus status);
     Optional<Product> findByIdAndStatusAndCategoryActiveTrue(Long id, ProductStatus status);
