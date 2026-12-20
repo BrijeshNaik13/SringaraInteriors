@@ -16,10 +16,11 @@ public class ProductController {
     private final ProductService productService;
     public ProductController(ProductService productService) { this.productService = productService; }
     @GetMapping public List<ProductResponse> list(@RequestParam(required = false) Long categoryId,
+            @RequestParam(defaultValue = "false") boolean includeDescendants,
             @RequestParam(required = false) String q, @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice, @RequestParam(required = false) Boolean inStock,
             @RequestParam(required = false) Boolean featured, @RequestParam(required = false) Boolean newOnly,
-            @RequestParam(required = false) String sort) { return productService.list(categoryId, q, minPrice, maxPrice, inStock, featured, newOnly, sort); }
+            @RequestParam(required = false) String sort) { return productService.list(categoryId, includeDescendants, q, minPrice, maxPrice, inStock, featured, newOnly, sort); }
     @GetMapping("/search") public List<ProductResponse> search(@RequestParam(required = false) String q,
             @RequestParam(required = false) Long categoryId) { return productService.list(categoryId, q, null, null, null, null, null, "featured"); }
     @GetMapping("/category/{categoryId}") public List<ProductResponse> byCategory(@PathVariable Long categoryId) { return productService.list(categoryId, null, null, null, null, null, null, "featured"); }

@@ -11,11 +11,54 @@ import { getProduct, getProducts } from '../services/productService.js'
 import { getProductReviews, submitProductReview } from '../services/storeFeatureService.js'
 import { Breadcrumb, EmptyState, NewsletterForm, ProductCard, SectionHeading } from '../components/Storefront'
 
+const FEATURED_CATEGORY_NAMES = [
+  'Furniture',
+  'Lighting',
+  'Décor & Accessories',
+  'Wall Décor & Art',
+  'Rugs & Textiles',
+  'Mirrors',
+  'Plants & Planters',
+  'Candles & Home Fragrance',
+]
+
+function flattenCategories(categories, result = []) {
+  for (const category of categories || []) {
+    result.push(category)
+    flattenCategories(category.subcategories, result)
+  }
+  return result
+}
+
+function categoryLabel(category) {
+  return category.name === 'Decorative Accessories' ? 'Home Accessories' : category.name
+}
+
+function CategoryNavigation({ categories, selectedId, onSelect, expandedIds, onToggle, level = 0 }) {
+  return <div className={level ? 'category-nav-children' : 'category-nav-tree'}>
+    {categories.map(item => {
+      const id = String(item.id)
+      const children = item.subcategories || []
+      const expanded = expandedIds.has(id)
+      return <div className="category-nav-branch" key={id}>
+        <div className={`category-nav-row ${level ? 'is-child' : 'is-parent'}`}>
+          <button type="button" className={`filter-option ${String(selectedId) === id ? 'selected' : ''}`} style={{ paddingLeft: `${8 + level * 14}px` }} onClick={() => onSelect(id)} aria-current={String(selectedId) === id ? 'true' : undefined}>
+            <span>{categoryLabel(item)}</span><span>{item.productCount ?? 0}</span>
+          </button>
+          {children.length > 0 && <button type="button" className="category-nav-toggle" onClick={() => onToggle(id)} aria-label={`${expanded ? 'Collapse' : 'Expand'} ${item.name} subcategories`} aria-expanded={expanded}><ChevronDown size={14}/></button>}
+        </div>
+        {children.length > 0 && expanded && <CategoryNavigation categories={children} selectedId={selectedId} onSelect={onSelect} expandedIds={expandedIds} onToggle={onToggle} level={level + 1}/>}
+      </div>
+    })}
+  </div>
+}
+
 export function Home() {
   const { products: catalogProducts, categories, collections, banners, loading: catalogLoading } = useCatalog()
   const { setSearchOpen } = useStore()
   const featured = catalogProducts.filter(p=>p.isFeatured).slice(0,4)
   const arrivals = catalogProducts.filter(p=>p.isNew).slice(0,4)
+  const featuredCategories = FEATURED_CATEGORY_NAMES.map(name => categories.find(category => category.name === name && category.parentCategoryId == null)).filter(Boolean)
   const heroProduct = featured[0] || catalogProducts[0]
   const [testimonial,setTestimonial] = useState(0)
   const [bannerIndex,setBannerIndex] = useState(0)
@@ -40,7 +83,7 @@ export function Home() {
 
     {banners.length>0&&<section className="campaign-banner-section section-pad" aria-label="Store announcements"><article className="campaign-banner" key={banners[bannerIndex%banners.length].id}><img src={banners[bannerIndex%banners.length].imageUrl} alt="" loading="lazy" onError={event=>{event.currentTarget.src='/product-placeholder.svg'}}/><div className="campaign-banner-shade"/><div className="campaign-banner-copy"><span className="eyebrow">THE SHRINGARA EDIT</span><h2>{banners[bannerIndex%banners.length].title}</h2>{banners[bannerIndex%banners.length].subtitle&&<p>{banners[bannerIndex%banners.length].subtitle}</p>}{banners[bannerIndex%banners.length].destinationUrl.startsWith('/')?<Link className="button button-light" to={banners[bannerIndex%banners.length].destinationUrl}>{banners[bannerIndex%banners.length].buttonText} <ArrowRight size={15}/></Link>:<a className="button button-light" href={banners[bannerIndex%banners.length].destinationUrl} target="_blank" rel="noreferrer">{banners[bannerIndex%banners.length].buttonText} <ArrowUpRight size={15}/></a>}</div><span className="campaign-banner-count">{String(bannerIndex+1).padStart(2,'0')} / {String(banners.length).padStart(2,'0')}</span></article></section>}
 
-    <section className="category-section section-pad"><div className="category-header"><div><span className="eyebrow">A WORLD OF THINGS TO LOVE</span><h2>Explore Your <em>World.</em></h2></div><p>Thoughtful pieces for every corner, every mood, every version of home.</p></div>{catalogLoading?<p className="catalog-notice">Finding your categoriesÃ¢â‚¬Â¦</p>:<div className="category-grid">{categories.map((cat,i)=><Link key={cat.id} to={`/shop?category=${encodeURIComponent(cat.name)}`} className={`category-tile ${['cat-large','cat-tall','cat-small','cat-small','cat-small','cat-small'][i%6]} cat-${i}`}><img src={cat.imageUrl} alt={cat.name} loading="lazy"/><div className="category-tile-shade"/><div className="category-copy"><span>{cat.productCount} {cat.productCount===1?'piece':'pieces'}</span><h3>{cat.name==='Decorative Accessories'?'Home Accessories':cat.name}</h3><ArrowUpRight size={19}/></div><span className="category-index">{String(i+1).padStart(2,'0')}</span></Link>)}</div>}</section>
+    <section className="category-section section-pad"><div className="category-header"><div><span className="eyebrow">A WORLD OF THINGS TO LOVE</span><h2>Explore Your <em>World.</em></h2></div><p>Thoughtful pieces for every corner, every mood, every version of home.</p></div>{catalogLoading?<p className="catalog-notice">Finding your categoriesÃ¢â‚¬Â¦</p>:<div className="category-grid">{featuredCategories.map((cat,i)=><Link key={cat.id} to={`/shop?categoryId=${cat.id}`} className={`category-tile ${['cat-large','cat-tall','cat-small','cat-small','cat-small','cat-small'][i%6]} cat-${i}`}><img src={cat.imageUrl} alt={cat.name} loading="lazy"/><div className="category-tile-shade"/><div className="category-copy"><span>{cat.productCount} {cat.productCount===1?'piece':'pieces'}</span><h3>{categoryLabel(cat)}</h3><ArrowUpRight size={19}/></div><span className="category-index">{String(i+1).padStart(2,'0')}</span></Link>)}</div>}</section>
 
     {collections[0]&&<section className="collection-feature section-pad"><div className="collection-feature-image"><img src={collections[0].imageUrl} alt={`${collections[0].name} collection`} loading="lazy"/><span className="image-caption">THE {collections[0].name.toUpperCase()} EDIT / SHRINGARA</span></div><div className="collection-feature-panel"><span className="eyebrow">A COLLECTION WITH CHARACTER</span><span className="collection-big-number">{String(collections[0].displayOrder).padStart(2,'0')}</span><h2>{collections[0].name}</h2><p>{collections[0].description}</p><Link to="/collections" className="button button-light">EXPLORE THE EDIT <ArrowRight size={16}/></Link><span className="panel-handwritten">Made to stay.</span></div></section>}
 
@@ -59,34 +102,95 @@ export function Home() {
 }
 
 export function Shop() {
-  const { categories, collections, loading: catalogLoading, error: catalogError } = useCatalog()
+  const { products: catalogProducts, categories, collections, loading: catalogLoading, error: catalogError } = useCatalog()
   const [params,setParams] = useSearchParams()
   const [filterOpen,setFilterOpen] = useState(false)
-  const [category,setCategory] = useState(params.get('category')||'All pieces')
+  const flatCategories = flattenCategories(categories)
+  const hasCategoryIdParam = params.has('categoryId')
+  const hasLegacyCategoryParam = params.has('category')
+  const requestedCategoryId = params.get('categoryId')
+  const legacyCategoryName = params.get('category')
+  const legacyMatches = hasLegacyCategoryParam ? flatCategories.filter(item => item.name === legacyCategoryName) : []
+  const legacyCategory = legacyMatches.length === 1 ? legacyMatches[0] : undefined
+  const selectedCategory = flatCategories.find(item => String(item.id) === requestedCategoryId) || (!hasCategoryIdParam ? legacyCategory : undefined)
+  const selectedCategoryId = selectedCategory?.id
+  const hasCategoryFilter = hasCategoryIdParam || hasLegacyCategoryParam
+  const categoryResolutionPending = hasCategoryFilter && catalogLoading
+  const ambiguousLegacyCategory = !hasCategoryIdParam && hasLegacyCategoryParam && legacyMatches.length > 1
+  const categoryResolutionError = !categoryResolutionPending && hasCategoryFilter
+    ? catalogError && categories.length === 0
+      ? 'Categories could not be loaded. Please try again.'
+      : ambiguousLegacyCategory
+        ? `Several categories are named “${legacyCategoryName}”. Choose the intended category from the sidebar.`
+        : !selectedCategory
+          ? hasCategoryIdParam
+            ? `Category ID ${requestedCategoryId || '(empty)'} was not found.`
+            : `Category “${legacyCategoryName || ''}” was not found.`
+          : ''
+    : ''
+  const category = selectedCategory ? categoryLabel(selectedCategory) : ambiguousLegacyCategory ? legacyCategoryName : hasCategoryFilter ? (categoryResolutionPending ? 'Finding category…' : 'Category not found') : 'All pieces'
+  const includeDescendants = Boolean(selectedCategory && selectedCategory.parentCategoryId == null)
   const [sort,setSort] = useState(params.get('sort')||'featured')
   const [availability,setAvailability] = useState(false)
   const [maxPrice,setMaxPrice] = useState(60000)
   const [filtered,setFiltered] = useState([])
   const [filterLoading,setFilterLoading] = useState(false)
   const [filterError,setFilterError] = useState('')
+  const [expandedIds,setExpandedIds] = useState(() => new Set())
   const query=params.get('q')||''
   const collectionId=params.get('collection')||''
   useEffect(() => {
-    const categoryId = categories.find(item => item.name === category)?.id
+    if (hasCategoryIdParam || !hasLegacyCategoryParam || catalogLoading || legacyMatches.length !== 1 || !selectedCategory) return
+    const next = new URLSearchParams(params)
+    next.delete('category')
+    next.set('categoryId', String(selectedCategory.id))
+    setParams(next, { replace: true })
+  }, [catalogLoading, hasCategoryIdParam, hasLegacyCategoryParam, legacyMatches.length, params, selectedCategoryId, setParams])
+  useEffect(() => {
+    if (!selectedCategory) return
+    const ancestors = new Set()
+    let parentId = selectedCategory.parentCategoryId
+    while (parentId != null) {
+      ancestors.add(String(parentId))
+      const parent = flatCategories.find(item => String(item.id) === String(parentId))
+      parentId = parent?.parentCategoryId
+    }
+    if (ancestors.size) setExpandedIds(current => new Set([...current, ...ancestors]))
+  }, [selectedCategoryId, categories])
+  useEffect(() => {
     let active = true
+    if (categoryResolutionPending || categoryResolutionError) {
+      setFiltered([])
+      setFilterError('')
+      setFilterLoading(false)
+      return () => { active = false }
+    }
+    const canUseSharedProducts = selectedCategoryId == null && !query && !availability && sort === 'featured'
+    if (canUseSharedProducts && catalogLoading) {
+      setFilterLoading(true)
+      return () => { active = false }
+    }
+    if (canUseSharedProducts && !catalogError && catalogProducts.every(product => Number(product.price) <= maxPrice)) {
+      const collection = collections.find(item => String(item.id) === collectionId)
+      setFiltered(collection ? catalogProducts.filter(item => collection.productIds?.includes(item.id)) : catalogProducts)
+      setFilterError('')
+      setFilterLoading(false)
+      return () => { active = false }
+    }
     setFilterLoading(true); setFilterError('')
-    getProducts({ categoryId, q: query, maxPrice, inStock: availability ? true : undefined, sort: ({low:'price-low',high:'price-high'})[sort] || sort })
+    getProducts({ categoryId: selectedCategoryId, includeDescendants: selectedCategoryId == null ? undefined : includeDescendants, q: query, maxPrice, inStock: availability ? true : undefined, sort: ({low:'price-low',high:'price-high'})[sort] || sort })
       .then(items => { if (active) { const collection=collections.find(item=>String(item.id)===collectionId);setFiltered(collection?items.filter(item=>collection.productIds?.includes(item.id)):items) } })
       .catch(error => { if (active) { setFiltered([]); setFilterError(error.message || 'Unable to load products from the catalog API.') } })
       .finally(() => { if (active) setFilterLoading(false) })
     return () => { active = false }
-  }, [categories, collections, collectionId, category, query, sort, availability, maxPrice])
-  const chooseCategory=value=>{setCategory(value);const next=new URLSearchParams(params);value==='All pieces'?next.delete('category'):next.set('category',value);setParams(next)}
-  const categoryOptions=[{value:'All pieces',label:'All pieces'},...categories.map(c=>({value:c.name,label:c.name==='Decorative Accessories'?'Home Accessories':c.name}))]
+  }, [categories, catalogProducts, catalogError, catalogLoading, categoryResolutionError, categoryResolutionPending, collections, collectionId, selectedCategoryId, includeDescendants, query, sort, availability, maxPrice])
+  const chooseCategory=id=>{const next=new URLSearchParams(params);next.delete('category');if(id==null)next.delete('categoryId');else next.set('categoryId',String(id));setParams(next)}
+  const toggleCategory=id=>setExpandedIds(current=>{const next=new Set(current);next.has(id)?next.delete(id):next.add(id);return next})
+  const totalCategoryCount=categories.reduce((sum,item)=>sum+(item.productCount||0),0)
   return <main className="shop-page"><div className="shop-banner"><div className="shop-banner-art"><img src="https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1800&q=85" alt=""/></div><div className="shop-banner-content"><Breadcrumb items={[{label:'Shop'}]}/><span className="eyebrow">A WELL-CONSIDERED PLACE TO BEGIN</span><h1>Shop the<br/><em>collection.</em></h1><p>Objects for the rooms you love and the life that happens in them.</p><span className="banner-count">{String(categories.reduce((sum,item)=>sum+item.productCount,0)).padStart(2,'0')} PIECES, CHOSEN WITH CARE</span></div><span className="shop-banner-stamp">THE<br/>GOOD<br/>STUFF</span></div>
-    <div className="shop-content"><aside className={`filter-sidebar ${filterOpen?'filters-open':''}`}><div className="filter-head"><span className="eyebrow">MAKE IT YOURS</span><button className="filter-close" onClick={()=>setFilterOpen(false)}><X/></button></div><div className="filter-group"><h3>Category</h3>{categoryOptions.map(({value,label})=><button key={value} className={`filter-option ${category===value?'selected':''}`} onClick={()=>chooseCategory(value)}>{label}<span>{value==='All pieces'?categories.reduce((sum,item)=>sum+item.productCount,0):(categories.find(item=>item.name===value)?.productCount||0)}</span></button>)}</div><div className="filter-group price-filter"><h3>Price <small>Up to {money(maxPrice)}</small></h3><input type="range" min="3000" max="60000" step="1000" value={maxPrice} onChange={e=>setMaxPrice(Number(e.target.value))} aria-label="Maximum price"/><div><span>{money(3000)}</span><span>{money(60000)}</span></div></div><div className="filter-group"><label className="availability-toggle"><span><b>In stock</b><small>Ready to find a home</small></span><input type="checkbox" checked={availability} onChange={e=>setAvailability(e.target.checked)}/><i/></label></div><button className="clear-filters" onClick={()=>{chooseCategory('All pieces');setMaxPrice(60000);setAvailability(false);setSort('featured')}}>CLEAR ALL FILTERS</button></aside>
+    <div className="shop-content"><aside className={`filter-sidebar ${filterOpen?'filters-open':''}`}><div className="filter-head"><span className="eyebrow">MAKE IT YOURS</span><button className="filter-close" onClick={()=>setFilterOpen(false)}><X/></button></div><div className="filter-group"><h3>Category</h3><button type="button" className={`filter-option ${selectedCategoryId == null?'selected':''}`} onClick={()=>chooseCategory(null)}><span>All pieces</span><span>{totalCategoryCount}</span></button><CategoryNavigation categories={categories} selectedId={selectedCategoryId} onSelect={chooseCategory} expandedIds={expandedIds} onToggle={toggleCategory}/></div><div className="filter-group price-filter"><h3>Price <small>Up to {money(maxPrice)}</small></h3><input type="range" min="3000" max="60000" step="1000" value={maxPrice} onChange={e=>setMaxPrice(Number(e.target.value))} aria-label="Maximum price"/><div><span>{money(3000)}</span><span>{money(60000)}</span></div></div><div className="filter-group"><label className="availability-toggle"><span><b>In stock</b><small>Ready to find a home</small></span><input type="checkbox" checked={availability} onChange={e=>setAvailability(e.target.checked)}/><i/></label></div><button className="clear-filters" onClick={()=>{chooseCategory(null);setMaxPrice(60000);setAvailability(false);setSort('featured')}}>CLEAR ALL FILTERS</button></aside>
       <section className="shop-products"><div className="shop-toolbar"><div><span className="eyebrow">A GOOD PLACE TO LOOK</span><p>{query?<>Showing results for <b>Ã¢â‚¬Å“{query}Ã¢â‚¬Â</b></>:category}</p></div><div className="toolbar-actions"><span>{filtered.length} pieces</span><button className="mobile-filter-button" onClick={()=>setFilterOpen(true)}><SlidersHorizontal size={16}/> FILTER</button><label className="sort-control"><span>Sort by</span><select value={sort} onChange={e=>setSort(e.target.value)}><option value="featured">Featured</option><option value="newest">Newest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="rating">Highest rated</option></select><ChevronDown size={14}/></label></div></div>
-        {(catalogLoading||filterLoading)&&<p className="catalog-notice">Finding the good thingsÃ¢â‚¬Â¦</p>}{filterError&&!catalogError&&<p className="catalog-notice" role="alert">{filterError}</p>}{filtered.length?<div className="product-grid shop-grid">{filtered.map((p,i)=><ProductCard key={p.id} product={p} index={i}/>)}</div>:(!catalogError&&!catalogLoading&&!filterLoading&&!filterError)&&<EmptyState type="search" onAction={()=>{chooseCategory('All pieces');setMaxPrice(60000)}}/>}
+        {categoryResolutionPending?<p className="catalog-notice" role="status">Finding the requested categoryÃ¢â‚¬Â¦</p>:categoryResolutionError?<p className="catalog-notice" role="alert">{categoryResolutionError}</p>:(catalogLoading||filterLoading)&&<p className="catalog-notice">Finding the good thingsÃ¢â‚¬Â¦</p>}{!categoryResolutionPending&&!categoryResolutionError&&filterError&&!catalogError&&<p className="catalog-notice" role="alert">{filterError}</p>}{!categoryResolutionPending&&!categoryResolutionError&&filtered.length?<div className="product-grid shop-grid">{filtered.map((p,i)=><ProductCard key={p.id} product={p} index={i}/>)}</div>:(!categoryResolutionPending&&!categoryResolutionError&&!catalogError&&!catalogLoading&&!filterLoading&&!filterError)&&<EmptyState type="search" onAction={()=>{chooseCategory(null);setMaxPrice(60000)}}/>}
       </section></div>{filterOpen&&<div className="filter-scrim" onClick={()=>setFilterOpen(false)}/>}
   </main>
 }
@@ -100,7 +204,7 @@ export function ProductDetails() {
   if(!product) return <NotFound/>
   const submitReview=async event=>{event.preventDefault();setReviewBusy(true);setReviewError('');setReviewNotice('');try{await submitProductReview(id,{rating:Number(reviewRating),text:reviewText});setReviewNotice('Thank you. Your review has been sent for approval.');setReviewText('')}catch(failure){setReviewError(failure.message||'We could not submit your review.')}finally{setReviewBusy(false)}}
   const liked=wishlist.some(p=>p.id===product.id);const recommended=catalogProducts.filter(p=>p.id!==product.id&&p.category===product.category).slice(0,4);const related=recommended.length?recommended:catalogProducts.filter(p=>p.id!==product.id&&p.isFeatured).slice(0,4)
-  return <main className="product-detail-page"><div className="detail-topline"><Breadcrumb items={[{label:'Shop',to:'/shop'},{label:product.category,to:`/shop?category=${encodeURIComponent(product.category)}`},{label:product.name}]}/><span>REF. {product.id.slice(0,7).toUpperCase()}</span></div><div className="product-detail-layout"><div className="gallery"><div className="gallery-main" onClick={()=>setFull(true)}><img src={product.images[active]} alt={product.name}/><button className="zoom-hint" aria-label="View image fullscreen">EXPLORE THE DETAIL <ArrowUpRight size={14}/></button><span className="gallery-count">0{active+1} / 0{product.images.length}</span></div><div className="gallery-thumbnails">{product.images.map((image,i)=><button key={image} className={active===i?'active':''} onClick={()=>setActive(i)} aria-label={`View image ${i+1}`}><img src={image} alt=""/></button>)}</div></div><div className="product-detail-copy"><span className="eyebrow">{product.category.toUpperCase()} / A PIECE TO KEEP</span><h1>{product.name}</h1><div className="detail-rating"><span>Ã¢Ëœâ€¦Ã¢Ëœâ€¦Ã¢Ëœâ€¦Ã¢Ëœâ€¦Ã¢Ëœâ€¦</span><b>{Number(reviewData.averageRating||product.rating).toFixed(1)}</b><a href="#reviews">Read the lovely things ({reviewData.count})</a></div><div className="detail-price">{money(product.price)}</div><div className="detail-rule"/><p className="detail-description">{product.description}</p><p className="detail-availability"><i/> {product.stock>0?`${product.stock} pieces, ready to ship`:'Currently out of stock'}</p><div className="detail-quantity-row"><span>QUANTITY</span><div className="quantity-control"><button onClick={()=>setQty(Math.max(1,qty-1))} aria-label="Decrease quantity"><Minus/></button><span>{qty}</span><button onClick={()=>setQty(Math.min(product.stock,qty+1))} disabled={qty>=product.stock} aria-label="Increase quantity"><Plus/></button></div></div><button className="button button-dark button-full add-detail" disabled={product.stock<=0||qty>product.stock} onClick={()=>{if(addToCart(product,qty))setQty(1)}}>ADD TO BAG <span>{money(product.price*qty)}</span><ArrowRight size={17}/></button><button className={`detail-wishlist ${liked?'liked':''}`} onClick={()=>toggleWishlist(product)}><Heart size={17} fill={liked?'currentColor':'none'}/>{liked?'SAVED TO YOUR WISHLIST':'SAVE TO WISHLIST'}</button><div className="detail-perks"><div><span>Ã¢Å“Â³</span><p>Complimentary delivery<br/>on orders over Ã¢â€šÂ¹5,000</p></div><div><span>Ã¢â€ Âº</span><p>Thoughtful returns<br/>within 14 days</p></div></div><div className="detail-accordions">{[['Details',product.description],['Materials & dimensions',`${product.material}. ${product.dimensions}.`],['Care instructions',product.careInstructions],['Shipping & delivery','Carefully packed and delivered to your door. Complimentary delivery on orders over Ã¢â€šÂ¹5,000.']].map(([label,body])=><div className="detail-accordion" key={label}><button onClick={()=>setExpanded(expanded===label?'':label)}><span>{label}</span><span className={`accordion-plus ${expanded===label?'open':''}`}>+</span></button>{expanded===label&&<p>{body}</p>}</div>)}</div></div></div>
+  return <main className="product-detail-page"><div className="detail-topline"><Breadcrumb items={[{label:'Shop',to:'/shop'},{label:product.category,to:`/shop?categoryId=${product.categoryId}`},{label:product.name}]}/><span>REF. {product.id.slice(0,7).toUpperCase()}</span></div><div className="product-detail-layout"><div className="gallery"><div className="gallery-main" onClick={()=>setFull(true)}><img src={product.images[active]} alt={product.name}/><button className="zoom-hint" aria-label="View image fullscreen">EXPLORE THE DETAIL <ArrowUpRight size={14}/></button><span className="gallery-count">0{active+1} / 0{product.images.length}</span></div><div className="gallery-thumbnails">{product.images.map((image,i)=><button key={image} className={active===i?'active':''} onClick={()=>setActive(i)} aria-label={`View image ${i+1}`}><img src={image} alt=""/></button>)}</div></div><div className="product-detail-copy"><span className="eyebrow">{product.category.toUpperCase()} / A PIECE TO KEEP</span><h1>{product.name}</h1><div className="detail-rating"><span>Ã¢Ëœâ€¦Ã¢Ëœâ€¦Ã¢Ëœâ€¦Ã¢Ëœâ€¦Ã¢Ëœâ€¦</span><b>{Number(reviewData.averageRating||product.rating).toFixed(1)}</b><a href="#reviews">Read the lovely things ({reviewData.count})</a></div><div className="detail-price">{money(product.price)}</div><div className="detail-rule"/><p className="detail-description">{product.description}</p><p className="detail-availability"><i/> {product.stock>0?`${product.stock} pieces, ready to ship`:'Currently out of stock'}</p><div className="detail-quantity-row"><span>QUANTITY</span><div className="quantity-control"><button onClick={()=>setQty(Math.max(1,qty-1))} aria-label="Decrease quantity"><Minus/></button><span>{qty}</span><button onClick={()=>setQty(Math.min(product.stock,qty+1))} disabled={qty>=product.stock} aria-label="Increase quantity"><Plus/></button></div></div><button className="button button-dark button-full add-detail" disabled={product.stock<=0||qty>product.stock} onClick={()=>{if(addToCart(product,qty))setQty(1)}}>ADD TO BAG <span>{money(product.price*qty)}</span><ArrowRight size={17}/></button><button className={`detail-wishlist ${liked?'liked':''}`} onClick={()=>toggleWishlist(product)}><Heart size={17} fill={liked?'currentColor':'none'}/>{liked?'SAVED TO YOUR WISHLIST':'SAVE TO WISHLIST'}</button><div className="detail-perks"><div><span>Ã¢Å“Â³</span><p>Complimentary delivery<br/>on orders over Ã¢â€šÂ¹5,000</p></div><div><span>Ã¢â€ Âº</span><p>Thoughtful returns<br/>within 14 days</p></div></div><div className="detail-accordions">{[['Details',product.description],['Materials & dimensions',`${product.material}. ${product.dimensions}.`],['Care instructions',product.careInstructions],['Shipping & delivery','Carefully packed and delivered to your door. Complimentary delivery on orders over Ã¢â€šÂ¹5,000.']].map(([label,body])=><div className="detail-accordion" key={label}><button onClick={()=>setExpanded(expanded===label?'':label)}><span>{label}</span><span className={`accordion-plus ${expanded===label?'open':''}`}>+</span></button>{expanded===label&&<p>{body}</p>}</div>)}</div></div></div>
     <section className="product-reviews section-pad" id="reviews"><div className="review-section-heading"><div><span className="eyebrow">THOUGHTS FROM OUR CUSTOMERS</span><h2>Words from <em>home.</em></h2></div><span>{reviewData.count} approved {reviewData.count===1?'review':'reviews'} · {Number(reviewData.averageRating||0).toFixed(1)} / 5</span></div><div className="review-layout"><div className="review-list">{reviewData.reviews?.length?reviewData.reviews.map(review=><article className="public-review" key={review.id}><div><strong>{review.customerName}</strong><span>{'★'.repeat(review.rating)}{'☆'.repeat(5-review.rating)}</span></div><p>{review.text}</p><time>{new Date(review.createdAt).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})}</time></article>):<p className="review-empty">No approved reviews yet. A little note from you could be the first.</p>}</div><aside className="review-form-card"><span className="eyebrow">A NOTE FROM YOU</span><h3>Have you brought it home?</h3>{isAuthenticated()&&!isAdmin()?<form onSubmit={submitReview}><label>Rating<select value={reviewRating} onChange={event=>setReviewRating(event.target.value)}>{[5,4,3,2,1].map(value=><option value={value} key={value}>{value} / 5</option>)}</select></label><label>Your review<textarea required minLength="5" maxLength="2000" value={reviewText} onChange={event=>setReviewText(event.target.value)} placeholder="Tell us what you think about this piece."/></label>{reviewError&&<p className="review-form-error" role="alert">{reviewError}</p>}{reviewNotice&&<p className="review-form-success" role="status">{reviewNotice}</p>}<button className="button button-dark button-full" disabled={reviewBusy||!reviewText.trim()}>{reviewBusy?'SENDING…':'SUBMIT FOR APPROVAL'} <ArrowRight size={15}/></button><small>Reviews are accepted from customers who purchased this product and are published after moderation.</small></form>:<p><Link to="/login">Sign in</Link> to leave a review after purchasing this piece.</p>}</aside></div></section>
     <section className="complete-look section-pad"><SectionHeading eyebrow="SOME GOOD COMPANY" title="Complete the " italic="feeling." link="Explore all pieces"/><div className="product-grid">{related.map((p,i)=><ProductCard key={p.id} product={p} index={i}/>)}</div></section>
     {full&&<div className="fullscreen-viewer" onClick={()=>setFull(false)}><button className="close-button" onClick={()=>setFull(false)} aria-label="Close image"><X/></button><button className="viewer-prev" onClick={e=>{e.stopPropagation();setActive((active+product.images.length-1)%product.images.length)}} aria-label="Previous image"><ArrowLeft/></button><img src={product.images[active]} alt={product.name}/><button className="viewer-next" onClick={e=>{e.stopPropagation();setActive((active+1)%product.images.length)}} aria-label="Next image"><ArrowRight/></button></div>}

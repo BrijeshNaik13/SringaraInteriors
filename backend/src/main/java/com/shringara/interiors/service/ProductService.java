@@ -15,6 +15,12 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.math.BigDecimal;
 import java.util.Comparator;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class ProductService {
@@ -26,7 +32,24 @@ public class ProductService {
     @Transactional(readOnly = true)
     public List<ProductResponse> list(Long categoryId, String query, BigDecimal minPrice, BigDecimal maxPrice,
                                       Boolean inStock, Boolean featured, Boolean newOnly, String sort) {
-        List<Product> rows = products.search(ProductStatus.ACTIVE, categoryId, blankToNull(query), minPrice, maxPrice, inStock, featured, newOnly);
+        return list(categoryId, false, query, minPrice, maxPrice, inStock, featured, newOnly, sort);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductResponse> list(Long categoryId, boolean includeDescendants, String query,
+                                      BigDecimal minPrice, BigDecimal maxPrice, Boolean inStock,
+                                      Boolean featured, Boolean newOnly, String sort) {
+        String normalizedQuery = blankToNull(query);
+        List<Product> rows;
+        if (categoryId != null && includeDescendants) {
+            List<Long> categoryIds = activeSubtreeIds(categoryId);
+            if (categoryIds.isEmpty()) return List.of();
+            rows = products.searchByCategoryIds(categoryIds, ProductStatus.ACTIVE, normalizedQuery,
+                    minPrice, maxPrice, inStock, featured, newOnly);
+        } else {
+            rows = products.search(ProductStatus.ACTIVE, categoryId, normalizedQuery, minPrice,
+                    maxPrice, inStock, featured, newOnly);
+        }
         Comparator<Product> order = switch (sort == null ? "featured" : sort) {
             case "newest" -> Comparator.comparing(Product::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()));
             case "price-low" -> Comparator.comparing(Product::getPrice);
@@ -36,6 +59,29 @@ public class ProductService {
         };
         rows.sort(order);
         return rows.stream().map(this::view).toList();
+    }
+
+    private List<Long> activeSubtreeIds(Long rootId) {
+        List<Category> activeCategories = categories.findAllByActiveTrueOrderByNameAsc();
+        Map<Long, List<Long>> childrenByParent = new HashMap<>();
+        Set<Long> activeIds = new LinkedHashSet<>();
+        for (Category category : activeCategories) {
+            Long id = category.getId();
+            activeIds.add(id);
+            Category parent = category.getParentCategory();
+            if (parent != null) childrenByParent.computeIfAbsent(parent.getId(), ignored -> new ArrayList<>()).add(id);
+        }
+        if (!activeIds.contains(rootId)) return List.of();
+
+        LinkedHashSet<Long> subtree = new LinkedHashSet<>();
+        ArrayDeque<Long> pending = new ArrayDeque<>();
+        pending.add(rootId);
+        while (!pending.isEmpty()) {
+            Long id = pending.removeFirst();
+            if (!subtree.add(id)) continue;
+            pending.addAll(childrenByParent.getOrDefault(id, List.of()));
+        }
+        return List.copyOf(subtree);
     }
     private String blankToNull(String value) { return value == null || value.isBlank() ? null : value.trim(); }
     @Transactional(readOnly = true)
