@@ -6,6 +6,7 @@ import com.shringara.interiors.entity.Order;
 import com.shringara.interiors.entity.OrderStatus;
 import com.shringara.interiors.entity.Category;
 import com.shringara.interiors.entity.Payment;
+import com.shringara.interiors.entity.PaymentStatus;
 import com.shringara.interiors.entity.Product;
 import com.shringara.interiors.entity.User;
 import com.shringara.interiors.repository.OrderRepository;
@@ -149,6 +150,38 @@ class OrderServiceTest {
 
         assertThrows(ResponseStatusException.class, () -> service.create(user, shippingRequest()));
         verify(orders, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void rejectsOrderFinalizationForFullyRefundedPayment() {
+        when(user.getId()).thenReturn(7L);
+        Payment payment = new Payment(7L, new BigDecimal("2350.00"), "INR", "order_test123", "[]");
+        payment.markRefundStatus("pay_test123", PaymentStatus.REFUNDED);
+        when(payments.findByRazorpayOrderIdForUpdate("order_test123")).thenReturn(Optional.of(payment));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> service.create(user, shippingRequest()));
+
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, error.getStatusCode());
+        assertEquals(PaymentStatus.REFUNDED, payment.getStatus());
+        verify(orders, never()).saveAndFlush(any());
+        verifyNoInteractions(products);
+    }
+
+    @Test
+    void rejectsOrderFinalizationForPartiallyRefundedPayment() {
+        when(user.getId()).thenReturn(7L);
+        Payment payment = new Payment(7L, new BigDecimal("2350.00"), "INR", "order_test123", "[]");
+        payment.markRefundStatus("pay_test123", PaymentStatus.PARTIALLY_REFUNDED);
+        when(payments.findByRazorpayOrderIdForUpdate("order_test123")).thenReturn(Optional.of(payment));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> service.create(user, shippingRequest()));
+
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, error.getStatusCode());
+        assertEquals(PaymentStatus.PARTIALLY_REFUNDED, payment.getStatus());
+        verify(orders, never()).saveAndFlush(any());
+        verifyNoInteractions(products);
     }
 
     @Test
