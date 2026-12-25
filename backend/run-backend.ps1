@@ -14,18 +14,14 @@ try {
     $localSettings = @{}
     if (Test-Path -LiteralPath $localEnvFile) {
         foreach ($line in Get-Content -LiteralPath $localEnvFile) {
-            if ($line -match '^\s*(DB_URL|DB_USERNAME|DB_PASSWORD|JWT_SECRET|CORS_ALLOWED_ORIGINS|MAIL_HOST|MAIL_PORT|MAIL_USERNAME|MAIL_PASSWORD|MAIL_FROM|MAIL_SMTP_AUTH|MAIL_SMTP_STARTTLS|GROQ_API_KEY)\s*=(.*)$') {
+            if ($line -match '^\s*(DB_URL|DB_USERNAME|DB_PASSWORD|JWT_SECRET|CORS_ALLOWED_ORIGINS|MAIL_FROM|MAIL_FROM_NAME|BREVO_API_KEY|GROQ_API_KEY)\s*=(.*)$') {
                 $name = $matches[1]
                 $value = $matches[2]
                 $localSettings[$name] = $value
             }
         }
     }
-    if ($localSettings.ContainsKey('MAIL_PASSWORD')) {
-        $localSettings['MAIL_PASSWORD'] = [regex]::Replace([string]$localSettings['MAIL_PASSWORD'], '\s', '')
-    }
-
-    foreach ($name in @('DB_USERNAME', 'DB_PASSWORD', 'JWT_SECRET', 'CORS_ALLOWED_ORIGINS', 'MAIL_HOST', 'MAIL_PORT', 'MAIL_USERNAME', 'MAIL_PASSWORD', 'MAIL_FROM', 'MAIL_SMTP_AUTH', 'MAIL_SMTP_STARTTLS', 'GROQ_API_KEY')) {
+    foreach ($name in @('DB_USERNAME', 'DB_PASSWORD', 'JWT_SECRET', 'CORS_ALLOWED_ORIGINS', 'MAIL_FROM', 'MAIL_FROM_NAME', 'BREVO_API_KEY', 'GROQ_API_KEY')) {
         if (-not [string]::IsNullOrWhiteSpace($localSettings[$name])) {
             # The ignored local config is canonical so a transient process JWT_SECRET cannot rotate tokens.
             [Environment]::SetEnvironmentVariable($name, $localSettings[$name], 'Process')
@@ -60,11 +56,6 @@ try {
 
     $settingsToPersist = [ordered]@{ DB_URL = $expectedDbUrl; DB_USERNAME = $env:DB_USERNAME; DB_PASSWORD = $env:DB_PASSWORD; JWT_SECRET = $env:JWT_SECRET }
     $envLines = if (Test-Path -LiteralPath $localEnvFile) { @(Get-Content -LiteralPath $localEnvFile) } else { @() }
-    if ($localSettings.ContainsKey('MAIL_PASSWORD')) {
-        for ($i = 0; $i -lt $envLines.Count; $i++) {
-            if ($envLines[$i] -match '^\s*MAIL_PASSWORD\s*=') { $envLines[$i] = 'MAIL_PASSWORD=' + $localSettings['MAIL_PASSWORD'] }
-        }
-    }
     foreach ($name in $settingsToPersist.Keys) {
         $pattern = '^\s*' + [regex]::Escape($name) + '\s*='
         $replacement = $name + '=' + $settingsToPersist[$name]
