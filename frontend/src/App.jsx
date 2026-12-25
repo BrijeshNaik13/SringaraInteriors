@@ -40,7 +40,7 @@ function ProtectedCheckout() {
   let paymentRecoveryPending = false
   try {
     const pending = JSON.parse(sessionStorage.getItem('shringara-pending-payment-verification') || 'null')
-    paymentRecoveryPending = Boolean(pending?.response?.razorpay_order_id && pending?.order?.verificationToken && pending?.delivery)
+    paymentRecoveryPending = Boolean(pending?.paymentAttemptId || pending?.orderId || pending?.response?.razorpay_order_id || pending?.order?.razorpayOrderId)
   } catch { /* Invalid recovery data falls back to normal authentication. */ }
   return paymentRecoveryPending || isAuthenticated() ? <CheckoutPage/> : <Navigate to="/login" replace/>
 }

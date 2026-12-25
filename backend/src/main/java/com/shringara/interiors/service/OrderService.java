@@ -78,6 +78,11 @@ public class OrderService {
         if (!payment.getUserId().equals(user.getId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Verified payment not found.");
         }
+        if (payment.getStatus() == PaymentStatus.REFUNDED
+                || payment.getStatus() == PaymentStatus.PARTIALLY_REFUNDED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A refunded payment cannot be used to finalize an order. Contact support for payment review.");
+        }
         if (payment.getOrderId() != null) {
             Order existing = orders.findByIdAndUserId(payment.getOrderId(), user.getId())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "The payment is already linked to an order."));
