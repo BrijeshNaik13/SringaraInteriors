@@ -12,6 +12,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -49,8 +50,9 @@ public class ApiExceptionHandler {
         return error(HttpStatus.CONFLICT, "The operation conflicts with existing data or a database constraint.", Map.of(), "DATA_CONFLICT");
     }
     @ExceptionHandler(DataAccessException.class)
-    ResponseEntity<ApiError> databaseUnavailable(DataAccessException ex) {
-        log.error("Database request failed: exceptionClass={}", ex.getClass().getSimpleName());
+    ResponseEntity<ApiError> databaseUnavailable(DataAccessException ex, HttpServletRequest request) {
+        log.error("Database request failed: method={} path={} exceptionClass={}",
+                request.getMethod(), request.getRequestURI(), ex.getClass().getName(), ex);
         return error(HttpStatus.SERVICE_UNAVAILABLE, "The database is temporarily unavailable. Please try again.", Map.of(), "DATABASE_UNAVAILABLE");
     }
     @ExceptionHandler(IllegalStateException.class)
