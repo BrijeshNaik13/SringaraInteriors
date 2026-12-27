@@ -1,8 +1,19 @@
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /build
 COPY pom.xml ./
+RUN mvn -B -ntp \
+    -Daether.connector.http.retryHandler.count=5 \
+    -Daether.connector.http.retryHandler.interval=10000 \
+    -Daether.connector.http.retryHandler.intervalMax=60000 \
+    -Daether.connector.http.retryHandler.serviceUnavailable=429,503 \
+    dependency:go-offline
 COPY src ./src
-RUN mvn -B -DskipTests package
+RUN mvn -B -ntp \
+    -Daether.connector.http.retryHandler.count=5 \
+    -Daether.connector.http.retryHandler.interval=10000 \
+    -Daether.connector.http.retryHandler.intervalMax=60000 \
+    -Daether.connector.http.retryHandler.serviceUnavailable=429,503 \
+    -DskipTests package
 
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app
