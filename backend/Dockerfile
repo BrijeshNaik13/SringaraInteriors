@@ -1,7 +1,9 @@
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /build
 COPY pom.xml ./
+COPY maven-settings.xml ./
 RUN mvn -B -ntp \
+    -s /build/maven-settings.xml \
     -Daether.connector.http.retryHandler.count=5 \
     -Daether.connector.http.retryHandler.interval=10000 \
     -Daether.connector.http.retryHandler.intervalMax=60000 \
@@ -9,6 +11,7 @@ RUN mvn -B -ntp \
     dependency:go-offline
 COPY src ./src
 RUN mvn -B -ntp \
+    -s /build/maven-settings.xml \
     -Daether.connector.http.retryHandler.count=5 \
     -Daether.connector.http.retryHandler.interval=10000 \
     -Daether.connector.http.retryHandler.intervalMax=60000 \
