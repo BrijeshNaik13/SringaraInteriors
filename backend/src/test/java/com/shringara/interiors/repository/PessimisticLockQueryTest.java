@@ -32,10 +32,8 @@ class PessimisticLockQueryTest {
                 "select * from orders where order_id = :id and user_id = :userid for update");
 
         Method scopedOrderLock = OrderRepository.class.getMethod("findByIdAndUserIdForUpdate", Long.class, Long.class);
-        EntityGraph entityGraph = scopedOrderLock.getAnnotation(EntityGraph.class);
-        assertTrue(entityGraph != null, "the customer-scoped order lock must retain its EntityGraph");
-        assertTrue(java.util.Arrays.asList(entityGraph.attributePaths()).contains("items"),
-                "the customer-scoped order lock must retain eager order-item loading");
+        assertFalse(scopedOrderLock.isAnnotationPresent(EntityGraph.class),
+                "native locking queries cannot use EntityGraphs; associations load lazily within the service transaction");
     }
 
     @Test

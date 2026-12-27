@@ -3,6 +3,8 @@ package com.shringara.interiors.repository;
 import com.shringara.interiors.dto.PaymentDeliveryRequest;
 import com.shringara.interiors.entity.Category;
 import com.shringara.interiors.entity.Coupon;
+import com.shringara.interiors.entity.CouponRedemption;
+import com.shringara.interiors.entity.CouponRedemptionStatus;
 import com.shringara.interiors.entity.DiscountType;
 import com.shringara.interiors.entity.Order;
 import com.shringara.interiors.entity.Payment;
@@ -11,20 +13,28 @@ import com.shringara.interiors.entity.User;
 import com.shringara.interiors.service.OrderService;
 import com.shringara.interiors.service.PaymentVerificationService;
 import com.shringara.interiors.service.RazorpayGateway;
+import com.shringara.interiors.test.StagingTiDbCondition;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ConditionEvaluationResult;
-import org.junit.jupiter.api.extension.ExecutionCondition;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.extension.ExtensionContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Import;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.ObjectMapper;
+import org.springframework.transaction.annotation.Propagation;
+import com.shringara.interiors.service.CouponService;
+import com.shringara.interiors.repository.CouponRedemptionRepository;
+import com.shringara.interiors.dto.CreateOrderRequest;
+import com.shringara.interiors.repository.StoreSettingsRepository;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -38,13 +48,15 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Opt-in integration checks for an explicitly configured, isolated staging TiDB database.
  * This test never falls back to DB_URL or credentials from backend/.env.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
         "spring.jpa.hibernate.ddl-auto=none",
         "spring.jpa.show-sql=false",
         "app.jwt.secret=integration-test-only-signing-secret-at-least-32-bytes",
@@ -53,6 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 })
 @ActiveProfiles("mysql")
 @ExtendWith(StagingTiDbCondition.class)
+@Import(TiDbPessimisticLockIntegrationTest.FaultInjectionConfig.class)
 class TiDbPessimisticLockIntegrationTest {
     @org.springframework.beans.factory.annotation.Autowired PaymentRepository payments;
     @org.springframework.beans.factory.annotation.Autowired ProductRepository products;
@@ -62,17 +75,16 @@ class TiDbPessimisticLockIntegrationTest {
     @org.springframework.beans.factory.annotation.Autowired CategoryRepository categories;
     @org.springframework.beans.factory.annotation.Autowired ProductImageRepository productImages;
     @org.springframework.beans.factory.annotation.Autowired PlatformTransactionManager transactionManager;
+    @org.springframework.beans.factory.annotation.Autowired OrderService orderService;
+    @org.springframework.beans.factory.annotation.Autowired PaymentVerificationService verification;
+    @org.springframework.beans.factory.annotation.Autowired CouponRedemptionRepository redemptions;
+    @org.springframework.beans.factory.annotation.Autowired StoreSettingsRepository storeSettings;
+    @org.springframework.beans.factory.annotation.Autowired FaultInjectingCouponService faultCoupons;
+    @PersistenceContext EntityManager entityManager;
 
     @DynamicPropertySource
     static void stagingDataSource(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", () -> required("STAGING_TIDB_URL"));
-        properties.add("spring.datasource.username", () -> required("STAGING_TIDB_USERNAME"));
-        properties.add("spring.datasource.password", () -> required("STAGING_TIDB_PASSWORD"));
-        properties.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
-        properties.add("spring.datasource.hikari.data-source-properties.sslMode", () -> "VERIFY_IDENTITY");
-        properties.add("spring.datasource.hikari.data-source-properties.fallbackToSystemTrustStore", () -> "true");
-        properties.add("spring.jpa.hibernate.ddl-auto", () -> "none");
-        properties.add("spring.jpa.show-sql", () -> "false");
+        StagingTiDbCondition.addDataSourceProperties(properties);
     }
 
     @Test
@@ -89,10 +101,8 @@ class TiDbPessimisticLockIntegrationTest {
         assertEquals(lockTarget.getId(), orders.findByIdAndUserIdForUpdate(lockTarget.getId(), fixture.user().getId()).orElseThrow().getId());
         assertEquals(fixture.coupon().getId(), coupons.findByCodeForUpdate(fixture.coupon().getCode()).orElseThrow().getId());
 
-        OrderService orderService = new OrderService(payments, orders, products, productImages, new ObjectMapper());
-        PaymentVerificationService verification = new PaymentVerificationService(payments, null, orderService);
         RazorpayGateway.ProviderPayment providerCapture = new RazorpayGateway.ProviderPayment(
-                fixture.providerPaymentId(), fixture.providerOrderId(), 45000L, "INR", "captured");
+                fixture.providerPaymentId(), fixture.providerOrderId(), fixture.payment().getAmount().movePointRight(2).longValueExact(), "INR", "captured");
         verification.recordCapturedPayment(fixture.user(), fixture.providerOrderId(), providerCapture);
 
         PaymentDeliveryRequest delivery = new PaymentDeliveryRequest("Lock Test", "9876543210", "1 Test Street",
@@ -104,6 +114,127 @@ class TiDbPessimisticLockIntegrationTest {
         assertEquals(first.order().orderId(), repeated.order().orderId());
         assertEquals(2, orders.countByUserId(fixture.user().getId()), "the explicit lock target and one finalized order should exist");
         assertEquals(first.order().orderId(), payments.findByRazorpayOrderIdForUpdate(fixture.providerOrderId()).orElseThrow().getOrderId());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentFinalizationOfSameCapturedPaymentCreatesExactlyOneOrder() throws Exception {
+        Fixture fixture = fixture();
+        Payment captured = fixture.payment();
+        captured.markSuccess(fixture.providerPaymentId());
+        payments.saveAndFlush(captured);
+        CreateOrderRequest request = deliveryRequest(fixture.providerOrderId());
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+
+        try {
+            Future<Long> first = workers.submit(() -> finalizeAfter(start, fixture.user(), request));
+            Future<Long> second = workers.submit(() -> finalizeAfter(start, fixture.user(), request));
+            start.countDown();
+            Long firstOrderId = first.get(20, TimeUnit.SECONDS);
+            Long secondOrderId = second.get(20, TimeUnit.SECONDS);
+
+            assertEquals(firstOrderId, secondOrderId, "both requests should return the payment's single order");
+            assertEquals(1, orders.countByUserId(fixture.user().getId()));
+            assertEquals(firstOrderId, payments.findById(fixture.payment().getId()).orElseThrow().getOrderId());
+        } finally {
+            workers.shutdownNow();
+            cleanup(fixture);
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void couponAttachmentFailureRollsBackOrderAndPaymentLinkage() {
+        CouponFixture fixture = couponFixture();
+        try {
+            faultCoupons.failNext(FailurePoint.BEFORE_ATTACHMENT);
+            assertThrows(IllegalStateException.class,
+                    () -> orderService.create(fixture.base().user(), deliveryRequest(fixture.base().providerOrderId())));
+            assertFinalizationRolledBack(fixture);
+        } finally {
+            cleanup(fixture.base());
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void couponRedemptionFailureRollsBackOrderPaymentStockAndRedemption() {
+        CouponFixture fixture = couponFixture();
+        try {
+            faultCoupons.failNext(FailurePoint.AFTER_REDEMPTION_FLUSH);
+            assertThrows(IllegalStateException.class,
+                    () -> orderService.create(fixture.base().user(), deliveryRequest(fixture.base().providerOrderId())));
+            assertFinalizationRolledBack(fixture);
+        } finally {
+            cleanup(fixture.base());
+        }
+    }
+
+    private Long finalizeAfter(CountDownLatch start, User user, CreateOrderRequest request) {
+        await(start);
+        return orderService.create(user, request).orderId();
+    }
+
+    private void assertFinalizationRolledBack(CouponFixture fixture) {
+        assertEquals(0, orders.countByUserId(fixture.base().user().getId()));
+        Payment payment = payments.findById(fixture.base().payment().getId()).orElseThrow();
+        assertNull(payment.getOrderId());
+        assertEquals(5, products.findById(fixture.base().product().getId()).orElseThrow().getStock());
+        CouponRedemption redemption = redemptions.findByPaymentId(payment.getId()).orElseThrow();
+        assertEquals(CouponRedemptionStatus.RESERVED, redemption.getStatus());
+        assertNull(redemption.getOrderId());
+    }
+
+    private CouponFixture couponFixture() {
+        TransactionTemplate setup = new TransactionTemplate(transactionManager);
+        return setup.execute(status -> {
+            Fixture base = createFixtureRecords();
+            payments.deleteById(base.payment().getId());
+            payments.flush();
+            BigDecimal discount = new BigDecimal("1.00");
+            Payment couponPayment = new Payment(base.user().getId(), orderTotal(new BigDecimal("100.00"), discount), "INR",
+                    base.providerOrderId(), base.payment().getPurchaseSnapshot(), discount, base.coupon().getCode());
+            couponPayment.markSuccess(base.providerPaymentId());
+            Payment savedPayment = payments.saveAndFlush(couponPayment);
+            redemptions.saveAndFlush(new CouponRedemption(base.coupon(), base.user().getId(), savedPayment.getId(),
+                    discount, java.time.Instant.now().plusSeconds(1200)));
+            return new CouponFixture(new Fixture(base.user(), base.categoryId(), base.product(), savedPayment, base.coupon(),
+                    base.providerOrderId(), base.providerPaymentId()));
+        });
+    }
+
+    private CreateOrderRequest deliveryRequest(String providerOrderId) {
+        return new CreateOrderRequest(providerOrderId, "Lock Test", "9876543210", "1 Test Street",
+                null, "Tokyo", null, "10000", "JP");
+    }
+
+    private BigDecimal orderTotal(BigDecimal subtotal, BigDecimal discount) {
+        var settings = storeSettings.findById(1).orElse(null);
+        BigDecimal threshold = settings == null ? new BigDecimal("5000.00") : settings.getFreeShippingThreshold();
+        BigDecimal charge = settings == null ? new BigDecimal("350.00") : settings.getShippingCharge();
+        BigDecimal delivery = subtotal.compareTo(threshold) >= 0 ? BigDecimal.ZERO : charge;
+        return subtotal.add(delivery).subtract(discount).setScale(2);
+    }
+
+    private void cleanup(Fixture fixture) {
+        TransactionTemplate cleanup = new TransactionTemplate(transactionManager);
+        cleanup.executeWithoutResult(status -> {
+            Payment payment = payments.findById(fixture.payment().getId()).orElse(null);
+            Long orderId = payment == null ? null : payment.getOrderId();
+            if (orderId != null) {
+                entityManager.createQuery("delete from StoreNotification n where n.orderId = :orderId")
+                        .setParameter("orderId", orderId).executeUpdate();
+            }
+            redemptions.findByPaymentId(fixture.payment().getId()).ifPresent(redemptions::delete);
+            payments.findById(fixture.payment().getId()).ifPresent(payments::delete);
+            entityManager.flush();
+            if (orderId != null) orders.findById(orderId).ifPresent(orders::delete);
+            coupons.findById(fixture.coupon().getId()).ifPresent(coupons::delete);
+            products.findById(fixture.product().getId()).ifPresent(products::delete);
+            categories.findById(fixture.categoryId()).ifPresent(categories::delete);
+            users.findById(fixture.user().getId()).ifPresent(users::delete);
+        });
     }
 
     @Test
@@ -138,11 +269,7 @@ class TiDbPessimisticLockIntegrationTest {
         } finally {
             releaseFirstTransaction.countDown();
             workers.shutdownNow();
-            payments.deleteById(fixture.payment().getId());
-            coupons.deleteById(fixture.coupon().getId());
-            products.deleteById(fixture.product().getId());
-            categories.deleteById(fixture.product().getCategory().getId());
-            users.deleteById(fixture.user().getId());
+            cleanup(fixture);
         }
     }
 
@@ -165,6 +292,11 @@ class TiDbPessimisticLockIntegrationTest {
     }
 
     private Fixture fixture() {
+        TransactionTemplate setup = new TransactionTemplate(transactionManager);
+        return setup.execute(status -> createFixtureRecords());
+    }
+
+    private Fixture createFixtureRecords() {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         User user = users.saveAndFlush(new User("lock-" + suffix.substring(0, 16),
                 "lock-" + suffix + "@example.test", "unused-integration-test-hash"));
@@ -178,40 +310,57 @@ class TiDbPessimisticLockIntegrationTest {
         String snapshot = "[{\"productId\":" + product.getId()
                 + ",\"productName\":\"Lock test product\",\"sku\":\"SKU-" + suffix
                 + "\",\"unitPrice\":\"100.00\",\"quantity\":1}]";
-        Payment payment = payments.saveAndFlush(new Payment(user.getId(), new BigDecimal("450.00"), "INR",
+        Payment payment = payments.saveAndFlush(new Payment(user.getId(), orderTotal(new BigDecimal("100.00"), BigDecimal.ZERO), "INR",
                 providerOrderId, snapshot));
         Coupon coupon = coupons.saveAndFlush(new Coupon("LOCK-" + suffix.substring(0, 16), "Integration fixture",
                 DiscountType.FIXED, new BigDecimal("1.00"), BigDecimal.ZERO, null,
                 LocalDate.now().minusDays(1), LocalDate.now().plusDays(1), null, 1, true));
-        return new Fixture(user, product, payment, coupon, providerOrderId, providerPaymentId);
+        return new Fixture(user, category.getId(), product, payment, coupon, providerOrderId, providerPaymentId);
     }
 
-    private static String required(String name) {
-        String value = System.getenv(name);
-        if (value == null || value.isBlank()) throw new IllegalStateException("Required staging test setting is missing: " + name);
-        return value;
-    }
-
-    private record Fixture(User user, Product product, Payment payment, Coupon coupon,
+    private record Fixture(User user, Long categoryId, Product product, Payment payment, Coupon coupon,
                            String providerOrderId, String providerPaymentId) {}
-}
 
-final class StagingTiDbCondition implements ExecutionCondition {
-    @Override
-    public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext context) {
-        boolean explicitlySelected = "shringara-staging".equals(System.getenv("STAGING_TIDB_INSTANCE"));
-        boolean connectionSettingsPresent = present("STAGING_TIDB_URL")
-                && present("STAGING_TIDB_USERNAME") && present("STAGING_TIDB_PASSWORD");
-        String url = System.getenv("STAGING_TIDB_URL");
-        boolean expectedDatabase = url != null && url.matches("(?i)^jdbc:mysql://[^/]+/shringara_interiors_db(?:\\?.*)?$");
-        if (explicitlySelected && connectionSettingsPresent && expectedDatabase) {
-            return ConditionEvaluationResult.enabled("Explicit staging TiDB settings are present.");
+    private record CouponFixture(Fixture base) {}
+
+    private enum FailurePoint { NONE, BEFORE_ATTACHMENT, AFTER_REDEMPTION_FLUSH }
+
+    static class FaultInjectingCouponService extends CouponService {
+        private final CouponRedemptionRepository redemptionRepository;
+        private final java.util.concurrent.atomic.AtomicReference<FailurePoint> nextFailure =
+                new java.util.concurrent.atomic.AtomicReference<>(FailurePoint.NONE);
+
+        FaultInjectingCouponService(CouponRepository coupons, CouponRedemptionRepository redemptions,
+                                    ProductRepository products) {
+            super(coupons, redemptions, products);
+            this.redemptionRepository = redemptions;
         }
-        return ConditionEvaluationResult.disabled("Set explicit STAGING_TIDB_INSTANCE=shringara-staging and STAGING_TIDB_URL/USERNAME/PASSWORD to run this staging-only test; generic DB_* settings are ignored.");
+
+        void failNext(FailurePoint point) { nextFailure.set(point); }
+
+        @Override
+        @org.springframework.transaction.annotation.Transactional
+        public void attachOrder(Long paymentId, Long orderId) {
+            FailurePoint point = nextFailure.getAndSet(FailurePoint.NONE);
+            if (point == FailurePoint.BEFORE_ATTACHMENT) {
+                throw new IllegalStateException("Test-only coupon attachment failure.");
+            }
+            super.attachOrder(paymentId, orderId);
+            if (point == FailurePoint.AFTER_REDEMPTION_FLUSH) {
+                redemptionRepository.flush();
+                throw new IllegalStateException("Test-only coupon redemption failure.");
+            }
+        }
     }
 
-    private static boolean present(String name) {
-        String value = System.getenv(name);
-        return value != null && !value.isBlank();
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FaultInjectionConfig {
+        @Bean
+        @Primary
+        FaultInjectingCouponService faultInjectingCouponService(CouponRepository coupons,
+                                                                CouponRedemptionRepository redemptions,
+                                                                ProductRepository products) {
+            return new FaultInjectingCouponService(coupons, redemptions, products);
+        }
     }
 }
