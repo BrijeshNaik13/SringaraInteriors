@@ -48,7 +48,6 @@ public class CouponService {
         return discount;
     }
 
-    @Transactional public void redeem(Long paymentId) { redemptions.findByPaymentId(paymentId).ifPresent(CouponRedemption::redeem); }
     @Transactional public void attachOrder(Long paymentId,Long orderId) { redemptions.findByPaymentId(paymentId).ifPresent(r->r.attachOrder(orderId)); }
     @Transactional public void release(Long paymentId) { redemptions.findByPaymentId(paymentId).ifPresent(CouponRedemption::release); }
 
@@ -76,11 +75,16 @@ public class CouponService {
         if(subtotal.compareTo(coupon.getMinimumOrderAmount())<0) throw invalid("Your order does not meet the minimum amount for this coupon.");
         Instant now=Instant.now();
         long redeemed=redemptions.countByCouponIdAndStatus(coupon.getId(),CouponRedemptionStatus.REDEEMED);
-        long reserved=redemptions.countByCouponIdAndStatusAndExpiresAtAfter(coupon.getId(),CouponRedemptionStatus.RESERVED,now);
+        long reserved=redemptions.countActiveReservationsByCouponId(coupon.getId(),now);
         if(coupon.getUsageLimit()!=null&&redeemed+reserved>=coupon.getUsageLimit()) throw invalid("This coupon has reached its usage limit.");
         long used=redemptions.countByCouponIdAndUserIdAndStatus(coupon.getId(),userId,CouponRedemptionStatus.REDEEMED);
-        long held=redemptions.countByCouponIdAndUserIdAndStatusAndExpiresAtAfter(coupon.getId(),userId,CouponRedemptionStatus.RESERVED,now);
-        if(paymentId!=null) { var prior=redemptions.findByPaymentId(paymentId).orElse(null); if(prior!=null&&prior.getStatus()==CouponRedemptionStatus.RESERVED) { reserved--; held--; } }
+        long held=redemptions.countActiveReservationsByCouponIdAndUserId(coupon.getId(),userId,now);
+        if(paymentId!=null) {
+            var prior=redemptions.findByPaymentId(paymentId).orElse(null);
+            boolean priorStillCounts=prior!=null&&prior.getStatus()==CouponRedemptionStatus.RESERVED
+                    &&(prior.getExpiresAt().isAfter(now)||redemptions.countSuccessfulPaymentsById(paymentId)>0);
+            if(priorStillCounts) { reserved--; held--; }
+        }
         if(used+held>=coupon.getPerCustomerLimit()) throw invalid("You have reached the per-customer usage limit for this coupon.");
         return coupon;
     }

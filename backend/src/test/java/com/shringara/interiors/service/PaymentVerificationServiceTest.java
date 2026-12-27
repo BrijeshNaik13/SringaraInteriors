@@ -10,6 +10,7 @@ import com.shringara.interiors.repository.PaymentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataAccessResourceFailureException;
 import java.math.BigDecimal;
 import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,7 +37,7 @@ class PaymentVerificationServiceTest {
         captured = new RazorpayGateway.ProviderPayment("pay_test123", "order_test123", 10000L, "INR", "captured");
         when(payments.findByRazorpayOrderIdForUpdate("order_test123")).thenReturn(Optional.of(payment));
         when(payments.existsByRazorpayPaymentId("pay_test123")).thenReturn(false);
-        service = new PaymentVerificationService(payments, null, null, orders);
+        service = new PaymentVerificationService(payments, null, orders);
     }
 
     @Test
@@ -340,6 +341,18 @@ class PaymentVerificationServiceTest {
         when(orders.create(eq(customer), any())).thenReturn(null);
         assertDoesNotThrow(() -> service.completeOrder(customer, request));
         verify(orders, times(2)).create(eq(customer), any());
+    }
+
+    @Test
+    void paymentPersistenceFailureAfterProviderCaptureDoesNotProceedToOrderCreation() {
+        when(payments.save(payment)).thenThrow(new DataAccessResourceFailureException("test database unavailable"));
+
+        assertThrows(DataAccessResourceFailureException.class,
+                () -> service.recordCapturedPayment(customer, request, captured));
+
+        verify(payments).findByRazorpayOrderIdForUpdate("order_test123");
+        verify(payments).save(payment);
+        verifyNoInteractions(orders);
     }
 
     private PaymentDeliveryRequest delivery() {

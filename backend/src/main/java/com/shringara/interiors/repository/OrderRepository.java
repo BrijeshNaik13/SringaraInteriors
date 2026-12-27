@@ -10,8 +10,6 @@ import org.springframework.data.domain.Pageable;
 import com.shringara.interiors.entity.OrderStatus;
 import java.time.Instant;
 import java.util.Collection;
-import org.springframework.data.jpa.repository.Lock;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,8 +20,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     long countByUserId(Long userId);
     Page<Order> findAllByOrderByCreatedAtDesc(Pageable pageable);
     Page<Order> findAllByStatusOrderByCreatedAtDesc(OrderStatus status, Pageable pageable);
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select o from Order o where o.id=:id")
+    @Query(value = "SELECT * FROM orders WHERE order_id = :id FOR UPDATE", nativeQuery = true)
     Optional<Order> findByIdForUpdate(@Param("id") Long id);
     @EntityGraph(attributePaths = {"items", "items.product", "items.product.category"})
     Page<Order> findAllByUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
@@ -32,8 +29,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @EntityGraph(attributePaths = {"items", "items.product", "items.product.category"})
     Optional<Order> findByIdAndUserId(Long id, Long userId);
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @EntityGraph(attributePaths = {"items"})
-    @Query("select o from Order o where o.id=:id and o.userId=:userId")
+    @Query(value = "SELECT * FROM orders WHERE order_id = :id AND user_id = :userId FOR UPDATE", nativeQuery = true)
     Optional<Order> findByIdAndUserIdForUpdate(@Param("id") Long id,@Param("userId") Long userId);
 }

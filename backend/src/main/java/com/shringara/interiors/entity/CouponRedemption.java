@@ -33,7 +33,14 @@ public class CouponRedemption {
     public CouponRedemptionStatus getStatus() { return status; }
     public Instant getExpiresAt() { return expiresAt; }
     public Instant getCreatedAt() { return createdAt; }
-    public void redeem() { if (this.status == CouponRedemptionStatus.RESERVED) this.status = CouponRedemptionStatus.REDEEMED; }
-    public void attachOrder(Long orderId) { if(this.status==CouponRedemptionStatus.REDEEMED) this.orderId=orderId; }
+    public void attachOrder(Long orderId) {
+        if (this.status == CouponRedemptionStatus.RESERVED) {
+            this.status = CouponRedemptionStatus.REDEEMED;
+            this.orderId = orderId;
+        } else if (this.status == CouponRedemptionStatus.REDEEMED && this.orderId == null) {
+            // Recover legacy captured payments that were redeemed before their order existed.
+            this.orderId = orderId;
+        }
+    }
     public void release() { if (this.status == CouponRedemptionStatus.RESERVED) this.status = CouponRedemptionStatus.RELEASED; }
 }
