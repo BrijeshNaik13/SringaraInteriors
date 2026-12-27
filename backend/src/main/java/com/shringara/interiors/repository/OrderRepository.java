@@ -29,7 +29,6 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @EntityGraph(attributePaths = {"items", "items.product", "items.product.category"})
     Optional<Order> findByIdAndUserId(Long id, Long userId);
-    @EntityGraph(attributePaths = {"items"})
     @Query(value = "SELECT * FROM orders WHERE order_id = :id AND user_id = :userId FOR UPDATE", nativeQuery = true)
     Optional<Order> findByIdAndUserIdForUpdate(@Param("id") Long id,@Param("userId") Long userId);
 }
