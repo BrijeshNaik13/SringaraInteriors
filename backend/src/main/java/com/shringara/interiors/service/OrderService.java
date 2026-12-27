@@ -132,7 +132,7 @@ public class OrderService {
         Order saved = orders.saveAndFlush(order);
         payment.linkOrder(saved.getId());
         payments.save(payment);
-        if(coupons!=null) coupons.attachOrder(payment.getId(),saved.getId());
+        if(coupons!=null && payment.getCouponCode()!=null) coupons.attachOrder(payment.getId(),saved.getId());
         if(notifications!=null) {
             notifications.customer(user.getId(),"ORDER_PLACED","Order placed","Your Shringara order has been placed successfully.",saved.getId());
             notifications.admins("NEW_ORDER","New order placed","A customer placed a new order.",saved.getId());

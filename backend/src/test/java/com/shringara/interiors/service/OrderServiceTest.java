@@ -17,8 +17,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,12 +39,13 @@ class OrderServiceTest {
     @Mock OrderRepository orders;
     @Mock ProductRepository products;
     @Mock ProductImageRepository productImages;
+    @Mock CouponService coupons;
     @Mock User user;
     private OrderService service;
 
     @BeforeEach
     void setUp() {
-        service = new OrderService(payments, orders, products, productImages, new ObjectMapper());
+        service = new OrderService(payments, orders, products, productImages, new ObjectMapper(), coupons, null);
         lenient().when(productImages.findByProductIdInOrderByPrimaryDescIdAsc(anyCollection())).thenReturn(List.of());
     }
 
@@ -133,6 +136,7 @@ class OrderServiceTest {
 
         assertTrue(error.getReason().contains("Insufficient stock"));
         verify(product, never()).changeStock(anyInt());
+        verifyNoInteractions(coupons);
         verify(orders, never()).saveAndFlush(any());
     }
 
@@ -217,7 +221,98 @@ class OrderServiceTest {
         assertEquals("SUCCESS", result.paymentStatus());
         verify(orders, never()).saveAndFlush(any());
         verify(payments, never()).save(any());
+        verifyNoInteractions(coupons);
         verifyNoInteractions(products);
+    }
+
+    @Test
+    void couponIsRedeemedAndAttachedOnlyAsPartOfSuccessfulOrderFinalization() {
+        when(user.getId()).thenReturn(7L);
+        Payment payment = couponPayment();
+        ReflectionTestUtils.setField(payment, "id", 101L);
+        payment.markSuccess("pay_test123");
+        when(payments.findByRazorpayOrderIdForUpdate("order_test123")).thenReturn(Optional.of(payment));
+        Product product = orderProductForSuccess(4);
+        when(products.findByIdForUpdate(5L)).thenReturn(Optional.of(product));
+        when(orders.saveAndFlush(any(Order.class))).thenAnswer(invocation -> {
+            Order saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 501L);
+            return saved;
+        });
+
+        service.create(user, shippingRequest());
+
+        InOrder finalization = inOrder(orders, payments, coupons);
+        finalization.verify(orders).saveAndFlush(any(Order.class));
+        finalization.verify(payments).save(payment);
+        finalization.verify(coupons).attachOrder(101L, 501L);
+    }
+
+    @Test
+    void failedFinalizationLeavesCouponReservationAvailableForRecovery() {
+        when(user.getId()).thenReturn(7L);
+        Payment payment = couponPayment();
+        payment.markSuccess("pay_test123");
+        when(payments.findByRazorpayOrderIdForUpdate("order_test123")).thenReturn(Optional.of(payment));
+        Product product = orderProduct(0);
+        when(product.getName()).thenReturn("Linen Lamp");
+        when(products.findByIdForUpdate(5L)).thenReturn(Optional.of(product));
+
+        assertThrows(ResponseStatusException.class, () -> service.create(user, shippingRequest()));
+
+        verifyNoInteractions(coupons);
+        verify(orders, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void retryAfterStockFailureFinalizesCouponExactlyOnce() {
+        when(user.getId()).thenReturn(7L);
+        Payment payment = couponPayment();
+        ReflectionTestUtils.setField(payment, "id", 101L);
+        payment.markSuccess("pay_test123");
+        when(payments.findByRazorpayOrderIdForUpdate("order_test123")).thenReturn(Optional.of(payment));
+        Product product = mock(Product.class);
+        when(product.getStock()).thenReturn(0, 4);
+        when(product.getName()).thenReturn("Linen Lamp");
+        when(product.getId()).thenReturn(5L);
+        Category category = mock(Category.class);
+        when(category.getName()).thenReturn("Lighting");
+        when(product.getCategory()).thenReturn(category);
+        when(products.findByIdForUpdate(5L)).thenReturn(Optional.of(product));
+        when(orders.saveAndFlush(any(Order.class))).thenAnswer(invocation -> {
+            Order saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 501L);
+            return saved;
+        });
+
+        assertThrows(ResponseStatusException.class, () -> service.create(user, shippingRequest()));
+        verifyNoInteractions(coupons);
+
+        service.create(user, shippingRequest());
+
+        verify(coupons, times(1)).attachOrder(101L, 501L);
+        verify(orders, times(1)).saveAndFlush(any(Order.class));
+    }
+
+    private Payment couponPayment() {
+        return new Payment(7L, new BigDecimal("1850.00"), "INR", "order_test123",
+                "[{\"productId\":5,\"productName\":\"Linen Lamp\",\"sku\":\"LAMP-5\",\"unitPrice\":\"2000.00\",\"quantity\":1}]",
+                new BigDecimal("500.00"), "SAVE500");
+    }
+
+    private Product orderProduct(int stock) {
+        Product product = mock(Product.class);
+        when(product.getStock()).thenReturn(stock);
+        return product;
+    }
+
+    private Product orderProductForSuccess(int stock) {
+        Product product = orderProduct(stock);
+        when(product.getId()).thenReturn(5L);
+        Category category = mock(Category.class);
+        when(category.getName()).thenReturn("Lighting");
+        when(product.getCategory()).thenReturn(category);
+        return product;
     }
 
     @Test

@@ -21,20 +21,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentVerificationService {
     private static final Logger log = LoggerFactory.getLogger(PaymentVerificationService.class);
     private final PaymentRepository payments;
-    private final CouponService coupons;
     private final NotificationService notifications;
     private final OrderService orders;
 
     @Autowired
-    public PaymentVerificationService(PaymentRepository payments, CouponService coupons,
+    public PaymentVerificationService(PaymentRepository payments,
                                       NotificationService notifications, OrderService orders) {
         this.payments = payments;
-        this.coupons = coupons;
         this.notifications = notifications;
         this.orders = orders;
     }
 
-    public PaymentVerificationService(PaymentRepository payments) { this(payments, null, null, null); }
+    public PaymentVerificationService(PaymentRepository payments) { this(payments, null, null); }
 
     @Transactional
     public PaymentResultResponse recordCapturedPayment(User user, VerifyPaymentRequest request,
@@ -76,7 +74,6 @@ public class PaymentVerificationService {
         // recorded a failure or cancellation before the capture became visible.
         payment.markSuccess(providerPayment.paymentId());
         payments.save(payment);
-        if (coupons != null) coupons.redeem(payment.getId());
         if (notifications != null) {
             notifications.customer(user.getId(), "PAYMENT_SUCCESS", "Payment successful", "Your payment was verified successfully.", payment.getOrderId());
             notifications.admins("PAYMENT_SUCCESS", "Payment received", "A customer payment was verified.", payment.getOrderId());

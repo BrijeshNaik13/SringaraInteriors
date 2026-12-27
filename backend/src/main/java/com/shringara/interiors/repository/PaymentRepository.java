@@ -2,10 +2,8 @@ package com.shringara.interiors.repository;
 
 import com.shringara.interiors.entity.Payment;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.List;
 import java.math.BigDecimal;
@@ -26,8 +24,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
                                           @Param("statuses") java.util.Collection<com.shringara.interiors.entity.PaymentStatus> statuses,
                                           org.springframework.data.domain.Pageable pageable);
     Optional<Payment> findByIdAndUserId(Long id, Long userId);
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from Payment p where p.razorpayOrderId = :orderId")
+    @Query(value = "SELECT * FROM payments WHERE razorpay_order_id = :orderId FOR UPDATE", nativeQuery = true)
     Optional<Payment> findByRazorpayOrderIdForUpdate(@Param("orderId") String orderId);
     Optional<Payment> findByOrderId(Long orderId);
     boolean existsByRazorpayPaymentId(String razorpayPaymentId);
