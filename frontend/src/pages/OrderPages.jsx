@@ -77,7 +77,6 @@ function OrderSummary({ order }) {
 export function OrdersPage() {
   const [orders, setOrders] = useState(null)
   const [error, setError] = useState('')
-  const [returnRows,setReturnRows]=useState([]),[returnItem,setReturnItem]=useState(''),[returnQty,setReturnQty]=useState(1),[returnReason,setReturnReason]=useState(''),[returnBusy,setReturnBusy]=useState(false),[returnMessage,setReturnMessage]=useState('')
   const navigate = useNavigate()
   useEffect(() => {
     let active = true
@@ -104,22 +103,34 @@ export function OrderDetailsPage() {
   const { id } = useParams()
   const [order, setOrder] = useState(null)
   const [error, setError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [returnRows,setReturnRows]=useState([]),[returnItem,setReturnItem]=useState(''),[returnQty,setReturnQty]=useState(1),[returnReason,setReturnReason]=useState(''),[returnBusy,setReturnBusy]=useState(false),[returnMessage,setReturnMessage]=useState('')
   const navigate = useNavigate()
   useEffect(() => {
     let active = true
-    getOrder(id).then(result => { if (active) {setOrder(result);setReturnItem(String(result.items?.[0]?.orderItemId||''))} }).catch(err => {
+    setOrder(null)
+    setError('')
+    getOrder(id).then(result => {
+      if (!active) return
+      if (!result || !Array.isArray(result.items)) {
+        setError('The order details response was incomplete. Please try again.')
+        return
+      }
+      setOrder(result)
+      setReturnItem(String(result.items[0]?.orderItemId || ''))
+    }, err => {
       if (!active) return
       if (err.status === 401) navigate('/login', { replace: true })
       else setError(err.status === 404 ? 'We could not find that order in your account.' : 'We could not load these order details right now.')
     })
     request('/returns').then(result=>{if(active)setReturnRows(result.filter(x=>String(x.orderId)===String(id)))}).catch(()=>{})
     return () => { active = false }
-  }, [id, navigate])
+  }, [id, navigate, loadAttempt])
 
   const submitReturn=async event=>{event.preventDefault();setReturnBusy(true);setReturnMessage('');try{const result=await request('/returns',{method:'POST',body:{orderId:Number(id),orderItemId:Number(returnItem),quantity:Number(returnQty),reason:returnReason}});setReturnRows(old=>[result,...old]);setReturnReason('');setReturnMessage('Return request submitted.')}catch(e){setReturnMessage(e.message)}finally{setReturnBusy(false)}}
 
   return <OrderPageFrame detail><Link to="/orders" className="order-back-link"><ArrowLeft size={15} /> ALL ORDERS</Link>
-    {error ? <div className="orders-empty" role="alert">{error}</div> : !order ? <div className="orders-empty" role="status">Loading order details…</div> : <>
+    {error ? <div className="orders-empty" role="alert"><p>{error}</p><button className="button button-outline" onClick={() => setLoadAttempt(attempt => attempt + 1)}>TRY AGAIN</button></div> : !order ? <div className="orders-empty" role="status">Loading order details…</div> : <>
       <header className="order-detail-heading"><div className="order-title-block"><span className="eyebrow">A LITTLE SOMETHING FOR YOUR HOME</span><h1>Order <em>#{order.orderId}</em></h1><p>Placed on {dateTime(order.orderDate)}</p></div><span className="order-status order-status-large">{statusLabel(order.status)}</span></header>
       <DeliveryEstimate start={order.estimatedDeliveryStart} end={order.estimatedDeliveryEnd} />
       {order.trackingNumber&&<p className="order-tracking-note">{order.courierName||'Courier'} tracking: <strong>{order.trackingNumber}</strong>{order.estimatedDeliveryAt?` · Estimated ${dateTime(order.estimatedDeliveryAt)}`:''}</p>}
